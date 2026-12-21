@@ -217,17 +217,21 @@ class BookRepository(
 
     /**
      * 从已有文件导入（Baseline Profile 夹具、测试用）。走和 SAF 导入同一套解析/去重。
+     *
+     * [inShelf] = false 时为「试读」：解析、落文件、建目录照常，但书行不进书架（inShelf=0），
+     * 供网络云盘下载后直接阅读、默认不污染书架（与书源预览直读同一套语义）。
      */
-    suspend fun importLocalFile(file: File, displayName: String = file.name): Result<LocalImportResult> =
-        withContext(Dispatchers.IO) {
-            try {
-                Result.success(importCopy(displayName) { dest -> file.copyTo(dest, overwrite = true) })
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
+    suspend fun importLocalFile(
+        file: File, displayName: String = file.name, inShelf: Boolean = true,
+    ): Result<LocalImportResult> = withContext(Dispatchers.IO) {
+        try {
+            Result.success(importCopy(displayName, inShelf = inShelf) { dest -> file.copyTo(dest, overwrite = true) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
+    }
 
     /**
      * 复制进私有目录 → 解析 → 入库。中途任何一步失败（含取消）都回滚这次复制出来的书文件和封面 ——
@@ -237,6 +241,7 @@ class BookRepository(
         displayName: String,
         initialGroup: String? = null,
         migration: ShelfImportItem? = null,
+        inShelf: Boolean = true,
         copy: (File) -> Unit,
     ): LocalImportResult = localImportMutex.withLock {
         val bookId = UUID.randomUUID().toString()
@@ -244,7 +249,7 @@ class BookRepository(
         val dest = File(booksDir(), "$bookId.$ext")
         try {
             copy(dest)
-            insertCopiedLocal(dest, displayName, bookId, ext, initialGroup, migration = migration)
+            insertCopiedLocal(dest, displayName, bookId, ext, initialGroup, inShelf = inShelf, migration = migration)
         } catch (e: Exception) {
             // 回滚本身要写库，取消之后的挂起调用会直接抛 —— 不顶住的话一样什么都没清
             withContext(NonCancellable) { rollbackImport(dest, bookId) }
@@ -324,6 +329,7 @@ class BookRepository(
         restoreId: String? = null,
         verifyMetadata: Boolean = false,
         migration: ShelfImportItem? = null,
+        inShelf: Boolean = true,
     ): LocalImportResult {
         val handle = parserRegistry.open(dest)
         return handle.use { book ->
@@ -448,7 +454,10 @@ class BookRepository(
                         id = id, type = type, title = title, author = author, intro = intro,
                         groupName = ShelfGroups.encode(listOfNotNull(initialGroup)),
                         addedAt = now, updatedAt = now,
+                        inShelf = inShelf,
                     )
+                    // 试读导入遇到「已移出书架」的同名书：保持不在架，别把它偷偷恢复上架。
+                    !fresh.inShelf && !inShelf -> fresh
                     !fresh.inShelf -> {
                         check(fresh.removedFromShelf && migration == null)
                         fresh.copy(inShelf = true, removedFromShelf = false, updatedAt = now)

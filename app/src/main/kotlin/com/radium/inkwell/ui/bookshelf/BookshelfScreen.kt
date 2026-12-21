@@ -171,6 +171,8 @@ fun BookshelfScreen(
     onOpenDetail: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** 顶栏「书架 | 网盘」里的网盘入口：网络云盘浏览/试读 */
+    onOpenCloudDrive: () -> Unit,
     /** 欢迎页的「从 WebDAV 恢复」与「用户协议」 */
     onOpenWebDav: () -> Unit,
     onOpenDisclaimer: () -> Unit,
@@ -583,16 +585,38 @@ fun BookshelfScreen(
                         // 长按标题 = 隐藏书籍的入口。它本身不可见、不可猜 ——
                         // 一个写在菜单里的「显示隐藏的书」，等于告诉所有人这里藏了东西。
                         // 追更时副标题显示进度：PullToRefresh 转圈早收起后靠这里知道还在刷。
-                        Column(
-                            Modifier.combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {},
-                                // 隐藏区开着时再长按 = 一键收摊 —— 有人走过来时你需要这一下
-                                onLongClick = { if (showHidden) viewModel.collapseHiddenAll() else revealHidden() },
-                            ),
-                        ) {
-                            ToolbarTitle("书架")
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(
+                                    Modifier.combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                        // 隐藏区开着时再长按 = 一键收摊 —— 有人走过来时你需要这一下
+                                        onLongClick = { if (showHidden) viewModel.collapseHiddenAll() else revealHidden() },
+                                    ),
+                                ) {
+                                    ToolbarTitle("书架")
+                                }
+                                VerticalDivider(
+                                    Modifier
+                                        .padding(horizontal = Dimens.gapS)
+                                        .height(Dimens.iconMd),
+                                )
+                                // 网盘入口：与「书架」并排，样式照截图（红色强调），点进网络云盘浏览/试读
+                                Text(
+                                    "网盘",
+                                    style = MiuixTheme.textStyles.title3,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    modifier = Modifier.combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = onOpenCloudDrive,
+                                    ),
+                                )
+                            }
                             if (refreshProgress.running) {
                                 Text(
                                     "更新中 ${refreshProgress.done}/${refreshProgress.total}",

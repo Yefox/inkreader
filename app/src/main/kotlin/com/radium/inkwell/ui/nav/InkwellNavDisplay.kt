@@ -289,6 +289,7 @@ fun InkwellNavDisplay(
                     onOpenDetail = { nav.go(BookDetailRoute(it)) },
                     onOpenSearch = { nav.go(SearchRoute()) },
                     onOpenSettings = { nav.go(SettingsRoute) },
+                    onOpenCloudDrive = { nav.go(CloudDriveRoute) },
                     onOpenWebDav = { nav.go(WebDavSettingsRoute) },
                     onOpenDisclaimer = { nav.go(DisclaimerRoute) },
                     // 只管宽屏：右栏就在收好的书架旁边，还摊着隐藏书的详情一眼就露了。
@@ -443,7 +444,14 @@ fun InkwellNavDisplay(
             }
             entry<CloudDriveRoute>(metadata = NavPaneGroup.SETTINGS.detail) {
                 val vm = koinViewModel<CloudDriveViewModel>()
-                CloudDriveScreen(onBack = { nav.back() }, viewModel = vm)
+                CloudDriveScreen(
+                    onBack = { nav.back() },
+                    onOpenBook = { id ->
+                        nav.openOrigin.value = TransformOrigin.Center
+                        nav.go(ReaderRoute(id))
+                    },
+                    viewModel = vm,
+                )
             }
             entry<FeedbackRoute>(metadata = NavPaneGroup.SETTINGS.extra) {
                 val vm = koinViewModel<FeedbackViewModel>()

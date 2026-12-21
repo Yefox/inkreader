@@ -18,7 +18,7 @@ import java.io.File
 import java.util.Locale
 
 /**
- * 网络云盘：独立自备 WebDAV 连接，只做浏览目录 + 下载小说文件入书架，不参与官方同步。
+ * 网络云盘：独立自备 WebDAV 连接，只做浏览目录 + 下载小说文件试读直开（不进书架），不参与官方同步。
  * 连接配置只从 [CloudDrivePrefs] 读，与 [WebDavRepository] 那套完全隔离。
  */
 class CloudDriveRepository(
@@ -69,7 +69,8 @@ class CloudDriveRepository(
     }
 
     /**
-     * 下载一本书并导入书架。用 [WebDavClient.get] 取字节写进缓存临时文件，
+     * 下载一本书并以「试读」方式打开：文件照常解析、建目录，但书行不进书架（inShelf=false），
+     * 供 UI 下载完直接打开阅读器。用 [WebDavClient.get] 取字节写进缓存临时文件，
      * 再走 [BookRepository.importLocalFile] 的解析/去重。文件名里的 hash 后缀在导入前清掉。
      */
     suspend fun download(entry: CloudEntry): LocalImportResult = withContext(Dispatchers.IO) {
@@ -82,7 +83,7 @@ class CloudDriveRepository(
         val temp = File.createTempFile("clouddrive-", ".$ext", context.cacheDir)
         try {
             temp.writeBytes(bytes)
-            val result = books.importLocalFile(temp, displayName)
+            val result = books.importLocalFile(temp, displayName, inShelf = false)
             UsageLog.event("clouddrive.download", "ext" to ext)
             result.getOrThrow()
         } finally {

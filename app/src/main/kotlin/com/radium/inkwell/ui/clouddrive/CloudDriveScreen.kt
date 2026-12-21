@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.collect
 import com.radium.inkwell.core.webdav.WebDavCertificatePin
 import com.radium.inkwell.data.repo.CloudDriveRepository
 import com.radium.inkwell.data.repo.CloudEntry
@@ -73,10 +75,19 @@ import java.time.format.DateTimeParseException
 import java.util.Locale
 
 @Composable
-fun CloudDriveScreen(onBack: () -> Unit, viewModel: CloudDriveViewModel) {
+fun CloudDriveScreen(
+    onBack: () -> Unit,
+    onOpenBook: (String) -> Unit,
+    viewModel: CloudDriveViewModel,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     CollectMessages(viewModel.messages, snackbar)
+
+    // 试读下载成功后直接打开阅读器（书未进书架）
+    LaunchedEffect(Unit) {
+        viewModel.openReader.collect { id -> onOpenBook(id) }
+    }
 
     val localNetworkPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -215,7 +226,7 @@ private fun ConfigPanel(
             }
         }
         SettingFootnote(
-            "云盘使用独立的自备 WebDAV 连接，与官方同步互不影响。可浏览文件夹、下载 txt/epub 到书架。",
+            "云盘使用独立的自备 WebDAV 连接，与官方同步互不影响。可浏览文件夹、下载 txt/epub 直接阅读（默认不加入书架）。",
             modifier = Modifier.padding(horizontal = cardMargin()),
         )
     }
@@ -337,7 +348,7 @@ private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel
                             val status = state.results[entry.key]
                             Text(
                                 when {
-                                    completed -> "已下载入书架"
+                                    completed -> "已下载，未加入书架"
                                     status != null -> status
                                     else -> buildString {
                                         if (entry.size > 0) append(formatBytes(entry.size))

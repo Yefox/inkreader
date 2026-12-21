@@ -14,7 +14,9 @@ import com.radium.inkwell.util.LocalNetworkAccess
 import com.radium.inkwell.util.LocalNetworkPermissionMissing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -60,6 +62,10 @@ class CloudDriveViewModel(
     val state: StateFlow<CloudDriveUiState> = _state.asStateFlow()
 
     val messages = MessageBus()
+
+    /** 试读下载成功后，把书 id 交给导航层直接打开阅读器。 */
+    private val _openReader = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val openReader: SharedFlow<String> = _openReader
 
     private var loadJob: Job? = null
     private var transferJob: Job? = null
@@ -241,13 +247,17 @@ class CloudDriveViewModel(
             var added = 0
             var existing = 0
             var failed = 0
+            // 试读直开：下载完成后打开第一本成功导入的书（默认不入书架）。
+            var firstBookId: String? = null
             try {
                 for (entry in selection) {
                     val error = try {
-                        when (repo.download(entry)) {
+                        val result = repo.download(entry)
+                        when (result) {
                             is LocalImportResult.Added -> added++
                             is LocalImportResult.AlreadyOnShelf -> existing++
                         }
+                        if (firstBookId == null) firstBookId = result.bookId
                         null
                     } catch (e: CancellationException) {
                         throw e
@@ -258,12 +268,13 @@ class CloudDriveViewModel(
                     _state.update { it.copy(results = it.results + (entry.key to error)) }
                 }
                 val msg = buildString {
-                    if (added > 0) append("已下载 $added 本")
-                    if (existing > 0) append(if (isEmpty()) "已有 $existing 本" else " · 已有 $existing 本")
+                    if (added > 0) append("已下载 $added 本，可继续阅读（未加入书架）")
+                    if (existing > 0) append(if (isEmpty()) "书架已有 $existing 本" else " · 书架已有 $existing 本")
                     if (failed > 0) append(if (isEmpty()) "失败 $failed 本" else " · 失败 $failed 本")
                 }
                 messages.emit(msg.ifEmpty { "没有可下载的文件" })
                 _state.update { it.copy(transferring = false, selected = emptySet()) }
+                firstBookId?.let { _openReader.tryEmit(it) }
             } catch (e: CancellationException) {
                 _state.update { it.copy(transferring = false) }
                 throw e
