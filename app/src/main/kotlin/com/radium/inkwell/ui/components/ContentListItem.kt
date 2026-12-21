@@ -315,6 +315,8 @@ fun ContentListItem(
 @Composable
 fun ContentListItem(
     modifier: Modifier = Modifier,
+    /** 选中态只影响底色/文字配色（配合 `colors.selectedContainerColor`），交互仍由外层 modifier 决定 */
+    selected: Boolean = false,
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     overlineContent: (@Composable () -> Unit)? = null,
@@ -326,9 +328,11 @@ fun ContentListItem(
 ) {
     ListRow(
         // 合并成一个读屏节点：标题、副标题、右侧读数一口气念完，而不是三段
-        interaction = Modifier.semantics(mergeDescendants = true) {},
+        interaction = Modifier.semantics(mergeDescendants = true) {
+            if (selected) this.selected = true
+        },
         modifier = modifier,
-        selected = false,
+        selected = selected,
         enabled = true,
         leadingContent = leadingContent,
         trailingContent = trailingContent,

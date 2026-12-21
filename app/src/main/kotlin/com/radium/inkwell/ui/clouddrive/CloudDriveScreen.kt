@@ -1,6 +1,5 @@
 package com.radium.inkwell.ui.clouddrive
 
-import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,19 +29,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.collect
-import com.radium.inkwell.core.webdav.WebDavCertificatePin
-import com.radium.inkwell.data.repo.CloudDriveRepository
-import com.radium.inkwell.data.repo.CloudEntry
 import com.radium.inkwell.ui.components.AppAlertDialog
 import com.radium.inkwell.ui.components.AppFormField
 import com.radium.inkwell.ui.components.AppIconButton
@@ -52,30 +42,25 @@ import com.radium.inkwell.ui.components.AppScaffold
 import com.radium.inkwell.ui.components.AppSnackbarHost
 import com.radium.inkwell.ui.components.AppTextButton
 import com.radium.inkwell.ui.components.AppTopBar
-import com.radium.inkwell.ui.components.SearchField
 import com.radium.inkwell.ui.components.CollectMessages
 import com.radium.inkwell.ui.components.ContentListDefaults
 import com.radium.inkwell.ui.components.ContentListItem
 import com.radium.inkwell.ui.components.Dimens
-import com.radium.inkwell.ui.components.NO_BROWSER_MESSAGE
 import com.radium.inkwell.ui.components.PrimaryButton
+import com.radium.inkwell.ui.components.SearchField
 import com.radium.inkwell.ui.components.SecondaryButton
-import com.radium.inkwell.ui.components.SegmentedChoice
 import com.radium.inkwell.ui.components.SettingBlock
 import com.radium.inkwell.ui.components.SettingFootnote
 import com.radium.inkwell.ui.components.SettingGroup
-import com.radium.inkwell.ui.components.SettingRow
 import com.radium.inkwell.ui.components.SwitchRow
 import com.radium.inkwell.ui.components.cardMargin
 import com.radium.inkwell.ui.components.groupedCardItem
 import com.radium.inkwell.ui.components.horizontalOnly
 import com.radium.inkwell.ui.components.pageScroll
 import com.radium.inkwell.ui.components.rememberAppTopBarScroll
-import com.radium.inkwell.ui.components.rememberExternalLinkOpener
 import com.radium.inkwell.ui.components.settingsPageColor
 import com.radium.inkwell.ui.components.topBarScroll
 import com.radium.inkwell.util.LocalNetworkAccess
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
@@ -86,6 +71,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
 
+/**
+ * 网络云盘（浏览页）：从书架旁「网盘」进入，直接就是文件列表/文件夹，逐层进入。
+ * 连接配置独立在 [CloudDriveConfigScreen]（设置 → 同步与存储 → 网络云盘）。
+ */
 @Composable
 fun CloudDriveScreen(
     onBack: () -> Unit,
@@ -100,13 +89,6 @@ fun CloudDriveScreen(
     LaunchedEffect(Unit) {
         viewModel.openReader.collect { id -> onOpenBook(id) }
     }
-
-    val localNetworkPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted -> viewModel.onLocalNetworkPermissionResult(granted) }
-
-    val clipboard = LocalClipboard.current
-    val context = LocalContext.current
 
     BackHandler(enabled = state.pathStack.isNotEmpty()) {
         viewModel.navigateTo(state.pathStack.size - 1)
@@ -128,11 +110,40 @@ fun CloudDriveScreen(
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         if (!state.loaded) return@AppScaffold
-        if (state.tab == 0) {
-            ConfigPanel(state, viewModel, clipboard, context, pageColor, padding)
-        } else {
-            BrowsePanel(state, viewModel, padding)
-        }
+        BrowsePanel(state, viewModel, padding)
+    }
+}
+
+/**
+ * 网络云盘连接配置页（设置 → 同步与存储 → 网络云盘）。
+ * 只负责填自备 WebDAV 地址/账号/密码并测试保存，与浏览页彼此独立。
+ */
+@Composable
+fun CloudDriveConfigScreen(
+    onBack: () -> Unit,
+    viewModel: CloudDriveViewModel,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    CollectMessages(viewModel.messages, snackbar)
+
+    val localNetworkPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> viewModel.onLocalNetworkPermissionResult(granted) }
+
+    val pageColor = settingsPageColor()
+    val topBarScroll = rememberAppTopBarScroll()
+    AppScaffold(
+        avoidIme = true,
+        modifier = Modifier.topBarScroll(topBarScroll),
+        containerColor = pageColor,
+        topBar = {
+            AppTopBar("网络云盘配置", topBarScroll, onBack = onBack, containerColor = pageColor)
+        },
+        snackbarHost = { AppSnackbarHost(snackbar) },
+    ) { padding ->
+        if (!state.loaded) return@AppScaffold
+        ConfigPanel(state, viewModel, padding)
     }
 
     // 证书确认
@@ -164,9 +175,6 @@ fun CloudDriveScreen(
 private fun ConfigPanel(
     state: CloudDriveUiState,
     viewModel: CloudDriveViewModel,
-    clipboard: androidx.compose.ui.platform.Clipboard,
-    context: android.content.Context,
-    pageColor: androidx.compose.ui.graphics.Color,
     padding: PaddingValues,
 ) {
     Column(
@@ -180,7 +188,6 @@ private fun ConfigPanel(
                 bottom = Dimens.gapXL + padding.calculateBottomPadding(),
             ),
     ) {
-        DriveTabs(state, viewModel)
         SettingGroup {
             SettingBlock {
                 AppFormField(
@@ -240,20 +247,8 @@ private fun ConfigPanel(
             }
         }
         SettingFootnote(
-            "云盘使用独立的自备 WebDAV 连接，与官方同步互不影响。可浏览文件夹、下载 txt/epub 直接阅读（默认不加入书架）。",
+            "云盘使用独立的自备 WebDAV 连接，与官方同步互不影响。保存后回书架点「网盘」即可浏览并双击下载阅读。",
             modifier = Modifier.padding(horizontal = cardMargin()),
-        )
-    }
-}
-
-@Composable
-private fun DriveTabs(state: CloudDriveUiState, viewModel: CloudDriveViewModel) {
-    SettingGroup {
-        SegmentedChoice(
-            options = listOf("连接配置", "浏览文件"),
-            selectedIndex = state.tab,
-            onSelect = viewModel::setTab,
-            modifier = Modifier.padding(horizontal = cardMargin(), vertical = Dimens.gapS),
         )
     }
 }
@@ -268,7 +263,6 @@ private fun BrowsePanel(
     val enabled = !state.loading && !state.transferring
     val visible = viewModel.visibleEntries(state)
     // 整页装进一个 LazyColumn：顶栏、导航栏高度垫在首尾，内容滚到玻璃顶栏下面（见 AppScaffold）。
-    // 从前内容用 padding.horizontalOnly() 且不垫顶部，大标题顶栏展开时会把分段选择器和面包屑盖住。
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -280,12 +274,12 @@ private fun BrowsePanel(
         ),
         overscrollEffect = null,
     ) {
-        item(key = "tabs") { DriveTabs(state, viewModel) }
         if (!state.configured) {
             item(key = "unconfigured") {
                 SettingFootnote(
-                    "尚未配置云盘，请先在「连接配置」里填写地址并测试连接。",
+                    "尚未配置云盘，请先到 设置 → 同步与存储 → 网络云盘 填写地址并测试保存。",
                     color = MiuixTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = cardMargin()),
                 )
             }
             return@LazyColumn
@@ -374,7 +368,9 @@ private fun BrowsePanel(
                     Text(entry.name, style = ContentListDefaults.titleStyle)
                 }
             } else {
+                val selected = entry.key in state.selected
                 val completed = entry.key in state.results && state.results[entry.key] == null
+                // 行尾不再放勾选框：单击整行切换选中（整行底色高亮），双击直接下载并打开阅读器
                 Box(
                     Modifier
                         .groupedCardItem(index, visible.size)
@@ -385,18 +381,13 @@ private fun BrowsePanel(
                         ),
                 ) {
                     ContentListItem(
+                        selected = selected,
+                        colors = ContentListDefaults.colors(),
                         leadingContent = {
                             Icon(
                                 AppIcons.Notes,
                                 contentDescription = null,
                                 modifier = Modifier.size(Dimens.iconMd).clearAndSetSemantics {},
-                            )
-                        },
-                        trailingContent = {
-                            Checkbox(
-                                state = ToggleableState(entry.key in state.selected),
-                                onClick = null,
-                                modifier = Modifier.clearAndSetSemantics {},
                             )
                         },
                         supportingContent = {
@@ -413,10 +404,10 @@ private fun BrowsePanel(
                                 },
                                 style = ContentListDefaults.supportingStyle,
                                 color = if (status != null && !completed) MiuixTheme.colorScheme.error
+                                else if (selected) MiuixTheme.colorScheme.onTertiaryContainer
                                 else ContentListDefaults.supportingStyle.color,
                             )
                         },
-                        colors = ContentListDefaults.plainColors(),
                     ) {
                         Text(entry.name, style = ContentListDefaults.titleStyle)
                     }

@@ -96,9 +96,13 @@ data object ThemeSettingsRoute : NavKey
 @Serializable
 data object WebDavSettingsRoute : NavKey
 
-/** 网络云盘：独立的自备 WebDAV 连接，浏览文件夹并下载 txt/epub 入书架。 */
+/** 网络云盘（浏览页）：独立的自备 WebDAV 连接，逐层浏览文件夹并双击下载 txt/epub 直读。 */
 @Serializable
 data object CloudDriveRoute : NavKey
+
+/** 网络云盘连接配置页：设置 → 同步与存储 → 网络云盘，只负责填写并测试保存连接。 */
+@Serializable
+data object CloudDriveConfigRoute : NavKey
 
 @Serializable
 data object FeedbackRoute : NavKey
@@ -135,6 +139,7 @@ internal fun NavKey?.diagnosticName(): String = when (this) {
     is ThemeSettingsRoute -> "theme_settings"
     is WebDavSettingsRoute -> "webdav"
     is CloudDriveRoute -> "cloud_drive"
+    is CloudDriveConfigRoute -> "cloud_drive_config"
     is FeedbackRoute -> "feedback"
     is FeedbackHistoryRoute -> "feedback_history"
     is FeedbackDiscussionRoute -> "feedback_discussion"
@@ -182,6 +187,7 @@ internal fun NavKey.settingsDetailDepth(): Int? = when (this) {
     is AboutSettingsRoute,
     is WebDavSettingsRoute,
     is CloudDriveRoute,
+    is CloudDriveConfigRoute,
     -> 2
 
     is ThemeSettingsRoute,

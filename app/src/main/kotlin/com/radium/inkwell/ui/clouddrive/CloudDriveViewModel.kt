@@ -19,14 +19,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CloudDriveUiState(
     val loaded: Boolean = false,
-    /** 0=连接配置 1=浏览 */
-    val tab: Int = 1,
     val configured: Boolean = false,
     // 连接配置草稿
     val url: String = "",
@@ -72,28 +69,37 @@ class CloudDriveViewModel(
     private var afterLocalNetworkGrant: (() -> Unit)? = null
 
     init {
+        // 浏览页和连接配置页是两个独立页面、各有一个 ViewModel：直接订阅配置流，
+        // 在设置页保存/断开后，回到浏览页无需重建就会自动同步到最新配置。
         viewModelScope.launch {
-            val c = prefs.config.first()
-            _state.update {
-                it.copy(
-                    loaded = true,
-                    configured = c.isConfigured,
-                    url = c.url,
-                    username = c.username,
-                    password = c.password,
-                    directory = c.directory,
-                    trustedCertificate = c.trustedCertificate,
-                    allowSelfSignedCertificate = c.trustedCertificate != null,
-                    tab = if (c.isConfigured) 1 else 0,
-                )
+            prefs.config.collect { c ->
+                val wasConfigured = _state.value.configured
+                _state.update {
+                    it.copy(
+                        loaded = true,
+                        configured = c.isConfigured,
+                        url = c.url,
+                        username = c.username,
+                        password = c.password,
+                        directory = c.directory,
+                        trustedCertificate = c.trustedCertificate,
+                        allowSelfSignedCertificate = c.trustedCertificate != null,
+                    )
+                }
+                if (c.isConfigured && !wasConfigured) {
+                    load()
+                } else if (!c.isConfigured && wasConfigured) {
+                    loadJob?.cancel()
+                    _state.update {
+                        it.copy(
+                            pathStack = emptyList(), entries = emptyList(),
+                            selected = emptySet(), results = emptyMap(), error = null,
+                            loading = false,
+                        )
+                    }
+                }
             }
-            if (c.isConfigured) load()
         }
-    }
-
-    fun setTab(tab: Int) {
-        if (_state.value.busy) return
-        _state.update { it.copy(tab = tab) }
     }
 
     // ---- 连接配置 ----
@@ -139,12 +145,10 @@ class CloudDriveViewModel(
                     testing = false,
                     configured = true,
                     trustedCertificate = certificate,
-                    tab = 1,
                     error = null,
                 )
             }
             messages.emit("云盘连接已保存")
-            load()
         } catch (e: CancellationException) {
             _state.update { it.copy(testing = false) }
             throw e
@@ -168,7 +172,7 @@ class CloudDriveViewModel(
                     directory = CloudDriveConfig.DEFAULT_DIRECTORY,
                     trustedCertificate = null, allowSelfSignedCertificate = false,
                     pathStack = emptyList(), entries = emptyList(), selected = emptySet(),
-                    results = emptyMap(), error = null, tab = 0,
+                    results = emptyMap(), error = null, loading = false,
                 )
             }
             messages.emit("已断开云盘连接")
@@ -226,59 +230,6 @@ class CloudDriveViewModel(
         if (s.transferring || entry.key in s.results && s.results[entry.key] == null) s else {
             val selected = if (entry.key in s.selected) s.selected - entry.key else s.selected + entry.key
             s.copy(selected = selected)
-        }
-    }
-
-    fun selectAll() = _state.update { s ->
-        if (s.transferring) s else {
-            val visible = visibleEntries(s).filter { !it.isDirectory && (it.key !in s.results || s.results[it.key] != null) }
-            val keys = visible.map { it.key }.toSet()
-            s.copy(selected = if (keys.isNotEmpty() && keys == s.selected) emptySet() else keys)
-        }
-    }
-
-    fun downloadSelected() {
-        val s = _state.value
-        val selection = s.entries.filter { !it.isDirectory && it.key in s.selected }
-        if (s.loading || s.transferring || selection.isEmpty()) return
-        transferJob?.cancel()
-        _state.update { it.copy(transferring = true, results = emptyMap()) }
-        transferJob = viewModelScope.launch {
-            var added = 0
-            var existing = 0
-            var failed = 0
-            // 试读直开：下载完成后打开第一本成功导入的书（默认不入书架）。
-            var firstBookId: String? = null
-            try {
-                for (entry in selection) {
-                    val error = try {
-                        val result = repo.download(entry)
-                        when (result) {
-                            is LocalImportResult.Added -> added++
-                            is LocalImportResult.AlreadyOnShelf -> existing++
-                        }
-                        if (firstBookId == null) firstBookId = result.bookId
-                        null
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        failed++
-                        describeSyncError(e)
-                    }
-                    _state.update { it.copy(results = it.results + (entry.key to error)) }
-                }
-                val msg = buildString {
-                    if (added > 0) append("已下载 $added 本，可继续阅读（未加入书架）")
-                    if (existing > 0) append(if (isEmpty()) "书架已有 $existing 本" else " · 书架已有 $existing 本")
-                    if (failed > 0) append(if (isEmpty()) "失败 $failed 本" else " · 失败 $failed 本")
-                }
-                messages.emit(msg.ifEmpty { "没有可下载的文件" })
-                _state.update { it.copy(transferring = false, selected = emptySet()) }
-                firstBookId?.let { _openReader.tryEmit(it) }
-            } catch (e: CancellationException) {
-                _state.update { it.copy(transferring = false) }
-                throw e
-            }
         }
     }
 

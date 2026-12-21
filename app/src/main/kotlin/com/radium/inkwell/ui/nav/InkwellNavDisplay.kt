@@ -89,6 +89,7 @@ import com.radium.inkwell.ui.sourcemanage.SourceManageScreen
 import com.radium.inkwell.ui.sourcemanage.SourceManageViewModel
 import com.radium.inkwell.ui.webdav.WebDavSettingsScreen
 import com.radium.inkwell.ui.webdav.WebDavViewModel
+import com.radium.inkwell.ui.clouddrive.CloudDriveConfigScreen
 import com.radium.inkwell.ui.clouddrive.CloudDriveScreen
 import com.radium.inkwell.ui.clouddrive.CloudDriveViewModel
 import org.koin.compose.viewmodel.koinViewModel
@@ -399,7 +400,8 @@ fun InkwellNavDisplay(
                     onOpenReading = { nav.go(ReadingSettingsRoute) },
                     onOpenTranslationModels = { nav.go(TranslationModelsRoute) },
                     onOpenWebDav = { nav.go(WebDavSettingsRoute) },
-                    onOpenCloudDrive = { nav.go(CloudDriveRoute) },
+                    // 设置里只进连接配置页；浏览文件从书架旁「网盘」进入
+                    onOpenCloudDrive = { nav.go(CloudDriveConfigRoute) },
                     onOpenAbout = { nav.go(AboutSettingsRoute) },
                 )
             }
@@ -452,6 +454,10 @@ fun InkwellNavDisplay(
                     },
                     viewModel = vm,
                 )
+            }
+            entry<CloudDriveConfigRoute>(metadata = NavPaneGroup.SETTINGS.detail) {
+                val vm = koinViewModel<CloudDriveViewModel>()
+                CloudDriveConfigScreen(onBack = { nav.back() }, viewModel = vm)
             }
             entry<FeedbackRoute>(metadata = NavPaneGroup.SETTINGS.extra) {
                 val vm = koinViewModel<FeedbackViewModel>()
