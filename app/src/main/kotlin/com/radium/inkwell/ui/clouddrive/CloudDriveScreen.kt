@@ -11,8 +11,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -125,20 +128,10 @@ fun CloudDriveScreen(
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         if (!state.loaded) return@AppScaffold
-        Column(Modifier.fillMaxWidth().padding(padding.horizontalOnly())) {
-            SettingGroup {
-                SegmentedChoice(
-                    options = listOf("连接配置", "浏览文件"),
-                    selectedIndex = state.tab,
-                    onSelect = viewModel::setTab,
-                    modifier = Modifier.padding(horizontal = cardMargin(), vertical = Dimens.gapS),
-                )
-            }
-            if (state.tab == 0) {
-                ConfigPanel(state, viewModel, clipboard, context, pageColor)
-            } else {
-                BrowsePanel(state, viewModel)
-            }
+        if (state.tab == 0) {
+            ConfigPanel(state, viewModel, clipboard, context, pageColor, padding)
+        } else {
+            BrowsePanel(state, viewModel, padding)
         }
     }
 
@@ -174,8 +167,20 @@ private fun ConfigPanel(
     clipboard: androidx.compose.ui.platform.Clipboard,
     context: android.content.Context,
     pageColor: androidx.compose.ui.graphics.Color,
+    padding: PaddingValues,
 ) {
-    Column(Modifier.fillMaxWidth().pageScroll()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(padding.horizontalOnly())
+            .pageScroll()
+            .verticalScroll(rememberScrollState(), overscrollEffect = null)
+            .padding(
+                top = padding.calculateTopPadding() + Dimens.gapS,
+                bottom = Dimens.gapXL + padding.calculateBottomPadding(),
+            ),
+    ) {
+        DriveTabs(state, viewModel)
         SettingGroup {
             SettingBlock {
                 AppFormField(
@@ -241,148 +246,179 @@ private fun ConfigPanel(
     }
 }
 
+@Composable
+private fun DriveTabs(state: CloudDriveUiState, viewModel: CloudDriveViewModel) {
+    SettingGroup {
+        SegmentedChoice(
+            options = listOf("连接配置", "浏览文件"),
+            selectedIndex = state.tab,
+            onSelect = viewModel::setTab,
+            modifier = Modifier.padding(horizontal = cardMargin(), vertical = Dimens.gapS),
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel) {
-    if (!state.configured) {
-        SettingFootnote(
-            "尚未配置云盘，请先在「连接配置」里填写地址并测试连接。",
-            color = MiuixTheme.colorScheme.error,
-        )
-        return
-    }
-    val visible = viewModel.visibleEntries(state)
+private fun BrowsePanel(
+    state: CloudDriveUiState,
+    viewModel: CloudDriveViewModel,
+    padding: PaddingValues,
+) {
     val enabled = !state.loading && !state.transferring
-
-    Column(Modifier.fillMaxWidth()) {
+    val visible = viewModel.visibleEntries(state)
+    // 整页装进一个 LazyColumn：顶栏、导航栏高度垫在首尾，内容滚到玻璃顶栏下面（见 AppScaffold）。
+    // 从前内容用 padding.horizontalOnly() 且不垫顶部，大标题顶栏展开时会把分段选择器和面包屑盖住。
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(padding.horizontalOnly())
+            .pageScroll(),
+        contentPadding = PaddingValues(
+            top = padding.calculateTopPadding() + Dimens.gapS,
+            bottom = padding.calculateBottomPadding() + Dimens.gapS,
+        ),
+        overscrollEffect = null,
+    ) {
+        item(key = "tabs") { DriveTabs(state, viewModel) }
+        if (!state.configured) {
+            item(key = "unconfigured") {
+                SettingFootnote(
+                    "尚未配置云盘，请先在「连接配置」里填写地址并测试连接。",
+                    color = MiuixTheme.colorScheme.error,
+                )
+            }
+            return@LazyColumn
+        }
         // 面包屑：文件夹图标 + 根目录 + › 逐级导航，点击任一级跳回，当前级高亮
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BreadcrumbCrumb(
-                label = "根目录",
-                current = state.pathStack.isEmpty(),
-                enabled = enabled,
-                onClick = { viewModel.navigateTo(0) },
-            )
-            state.pathStack.forEachIndexed { index, name ->
-                Icon(
-                    AppIcons.ArrowRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(Dimens.iconSm).clearAndSetSemantics {},
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+        item(key = "breadcrumb") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 BreadcrumbCrumb(
-                    label = name,
-                    current = index == state.pathStack.lastIndex,
+                    label = "根目录",
+                    current = state.pathStack.isEmpty(),
                     enabled = enabled,
-                    onClick = { viewModel.navigateTo(index + 1) },
+                    onClick = { viewModel.navigateTo(0) },
                 )
+                state.pathStack.forEachIndexed { index, name ->
+                    Icon(
+                        AppIcons.ArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(Dimens.iconSm).clearAndSetSemantics {},
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    BreadcrumbCrumb(
+                        label = name,
+                        current = index == state.pathStack.lastIndex,
+                        enabled = enabled,
+                        onClick = { viewModel.navigateTo(index + 1) },
+                    )
+                }
             }
         }
         // 当前目录搜索：与原生列表页一致的紧凑搜索框（无 label、带搜索图标）
-        SearchField(
-            value = state.query,
-            onValueChange = viewModel::setQuery,
-            placeholder = "搜索当前目录…",
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
-        )
-        state.error?.let { error ->
-            SettingFootnote(error, color = MiuixTheme.colorScheme.error)
-            if (state.entries.isEmpty()) {
-                AppTextButton("重试", onClick = viewModel::load, modifier = Modifier.padding(horizontal = cardMargin()))
-            }
-        }
-        when {
-            state.loading -> Row(
-                Modifier.fillMaxWidth().padding(Dimens.gapXL),
-                horizontalArrangement = Arrangement.Center,
-            ) { AppLoadingIndicator() }
-
-            visible.isEmpty() && state.error == null -> SettingFootnote(
-                if (state.query.isNotBlank()) "没有符合条件的文件" else "这个目录里没有文件夹或 txt/epub 文件",
+        item(key = "search") {
+            SearchField(
+                value = state.query,
+                onValueChange = viewModel::setQuery,
+                placeholder = "搜索当前目录…",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
             )
         }
-
-        LazyColumn(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .pageScroll()
-                .padding(bottom = Dimens.gapS),
-        ) {
-            itemsIndexed(visible, key = { _, it -> it.key }) { index, entry ->
-                if (entry.isDirectory) {
+        state.error?.let { error ->
+            item(key = "error") {
+                SettingFootnote(error, color = MiuixTheme.colorScheme.error)
+                if (state.entries.isEmpty()) {
+                    AppTextButton("重试", onClick = viewModel::load, modifier = Modifier.padding(horizontal = cardMargin()))
+                }
+            }
+        }
+        if (state.loading) {
+            item(key = "loading") {
+                Row(
+                    Modifier.fillMaxWidth().padding(Dimens.gapXL),
+                    horizontalArrangement = Arrangement.Center,
+                ) { AppLoadingIndicator() }
+            }
+        } else if (visible.isEmpty() && state.error == null) {
+            item(key = "empty") {
+                SettingFootnote(
+                    if (state.query.isNotBlank()) "没有符合条件的文件" else "这个目录里没有文件夹或 txt/epub 文件",
+                )
+            }
+        }
+        itemsIndexed(visible, key = { _, it -> it.key }) { index, entry ->
+            if (entry.isDirectory) {
+                ContentListItem(
+                    modifier = Modifier.groupedCardItem(index, visible.size),
+                    selected = false,
+                    onClick = { viewModel.enter(entry) },
+                    enabled = enabled,
+                    colors = ContentListDefaults.plainColors(),
+                    leadingContent = {
+                        Icon(
+                            AppIcons.Folder,
+                            contentDescription = null,
+                            modifier = Modifier.size(Dimens.iconMd).clearAndSetSemantics {},
+                        )
+                    },
+                    supportingContent = { Text("文件夹", style = ContentListDefaults.supportingStyle) },
+                ) {
+                    Text(entry.name, style = ContentListDefaults.titleStyle)
+                }
+            } else {
+                val completed = entry.key in state.results && state.results[entry.key] == null
+                Box(
+                    Modifier
+                        .groupedCardItem(index, visible.size)
+                        .combinedClickable(
+                            enabled = enabled && !completed,
+                            onClick = { viewModel.select(entry) },
+                            onDoubleClick = { viewModel.downloadOne(entry) },
+                        ),
+                ) {
                     ContentListItem(
-                        modifier = Modifier.groupedCardItem(index, visible.size),
-                        selected = false,
-                        onClick = { viewModel.enter(entry) },
-                        enabled = enabled,
-                        colors = ContentListDefaults.plainColors(),
                         leadingContent = {
                             Icon(
-                                AppIcons.Folder,
+                                AppIcons.Notes,
                                 contentDescription = null,
                                 modifier = Modifier.size(Dimens.iconMd).clearAndSetSemantics {},
                             )
                         },
-                        supportingContent = { Text("文件夹", style = ContentListDefaults.supportingStyle) },
+                        trailingContent = {
+                            Checkbox(
+                                state = ToggleableState(entry.key in state.selected),
+                                onClick = null,
+                                modifier = Modifier.clearAndSetSemantics {},
+                            )
+                        },
+                        supportingContent = {
+                            val status = state.results[entry.key]
+                            Text(
+                                when {
+                                    completed -> "已下载，未加入书架"
+                                    status != null -> status
+                                    else -> buildString {
+                                        if (entry.size > 0) append(formatBytes(entry.size))
+                                        formatDate(entry.lastModified)?.let { d -> if (isNotEmpty()) append(" · ").append(d) else append(d) }
+                                        if (isEmpty()) append("双击下载阅读")
+                                    }
+                                },
+                                style = ContentListDefaults.supportingStyle,
+                                color = if (status != null && !completed) MiuixTheme.colorScheme.error
+                                else ContentListDefaults.supportingStyle.color,
+                            )
+                        },
+                        colors = ContentListDefaults.plainColors(),
                     ) {
                         Text(entry.name, style = ContentListDefaults.titleStyle)
-                    }
-                } else {
-                    val completed = entry.key in state.results && state.results[entry.key] == null
-                    Box(
-                        Modifier
-                            .groupedCardItem(index, visible.size)
-                            .combinedClickable(
-                                enabled = enabled && !completed,
-                                onClick = { viewModel.select(entry) },
-                                onDoubleClick = { viewModel.downloadOne(entry) },
-                            ),
-                    ) {
-                        ContentListItem(
-                            leadingContent = {
-                                Icon(
-                                    AppIcons.Notes,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(Dimens.iconMd).clearAndSetSemantics {},
-                                )
-                            },
-                            trailingContent = {
-                                Checkbox(
-                                    state = ToggleableState(entry.key in state.selected),
-                                    onClick = null,
-                                    modifier = Modifier.clearAndSetSemantics {},
-                                )
-                            },
-                            supportingContent = {
-                                val status = state.results[entry.key]
-                                Text(
-                                    when {
-                                        completed -> "已下载，未加入书架"
-                                        status != null -> status
-                                        else -> buildString {
-                                            if (entry.size > 0) append(formatBytes(entry.size))
-                                            formatDate(entry.lastModified)?.let { d -> if (isNotEmpty()) append(" · ").append(d) else append(d) }
-                                            if (isEmpty()) append("双击下载阅读")
-                                        }
-                                    },
-                                    style = ContentListDefaults.supportingStyle,
-                                    color = if (status != null && !completed) MiuixTheme.colorScheme.error
-                                    else ContentListDefaults.supportingStyle.color,
-                                )
-                            },
-                            colors = ContentListDefaults.plainColors(),
-                        ) {
-                            Text(entry.name, style = ContentListDefaults.titleStyle)
-                        }
                     }
                 }
             }
