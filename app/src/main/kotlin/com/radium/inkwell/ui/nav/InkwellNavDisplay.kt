@@ -89,6 +89,8 @@ import com.radium.inkwell.ui.sourcemanage.SourceManageScreen
 import com.radium.inkwell.ui.sourcemanage.SourceManageViewModel
 import com.radium.inkwell.ui.webdav.WebDavSettingsScreen
 import com.radium.inkwell.ui.webdav.WebDavViewModel
+import com.radium.inkwell.ui.clouddrive.CloudDriveScreen
+import com.radium.inkwell.ui.clouddrive.CloudDriveViewModel
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import top.yukonga.miuix.kmp.basic.Text
@@ -396,6 +398,7 @@ fun InkwellNavDisplay(
                     onOpenReading = { nav.go(ReadingSettingsRoute) },
                     onOpenTranslationModels = { nav.go(TranslationModelsRoute) },
                     onOpenWebDav = { nav.go(WebDavSettingsRoute) },
+                    onOpenCloudDrive = { nav.go(CloudDriveRoute) },
                     onOpenAbout = { nav.go(AboutSettingsRoute) },
                 )
             }
@@ -437,6 +440,10 @@ fun InkwellNavDisplay(
             entry<WebDavSettingsRoute>(metadata = NavPaneGroup.SETTINGS.detail) {
                 val vm = koinViewModel<WebDavViewModel>()
                 WebDavSettingsScreen(onBack = { nav.back() }, viewModel = vm)
+            }
+            entry<CloudDriveRoute>(metadata = NavPaneGroup.SETTINGS.detail) {
+                val vm = koinViewModel<CloudDriveViewModel>()
+                CloudDriveScreen(onBack = { nav.back() }, viewModel = vm)
             }
             entry<FeedbackRoute>(metadata = NavPaneGroup.SETTINGS.extra) {
                 val vm = koinViewModel<FeedbackViewModel>()

@@ -81,6 +81,7 @@ fun SettingsScreen(
     onOpenReading: () -> Unit,
     onOpenTranslationModels: () -> Unit,
     onOpenWebDav: () -> Unit,
+    onOpenCloudDrive: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
     val books = koinInject<BookRepository>()
@@ -216,6 +217,12 @@ fun SettingsScreen(
                             icon = AppIcons.UploadCloud,
                             onClick = onOpenWebDav,
                             position = SettingGroupPosition.First,
+                        )
+                        SettingRow(
+                            title = "网络云盘",
+                            icon = AppIcons.CloudFill,
+                            onClick = onOpenCloudDrive,
+                            position = SettingGroupPosition.Middle,
                         )
                         SpinnerSettingRow(
                             title = "自动清理已读缓存",

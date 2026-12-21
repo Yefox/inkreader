@@ -62,6 +62,7 @@ val appModule = module {
     // 字体库按需再取：ReaderPrefs 在 Application.onCreate 就被预热，别让它把扫字体目录也拽到启动路径上
     single { ReaderPrefs(androidContext()) { id -> get<com.radium.inkwell.data.repo.ReaderFontStore>().isAvailable(id) } }
     single { WebDavPrefs(androidContext()) }
+    single { com.radium.inkwell.data.prefs.CloudDrivePrefs(androidContext()) }
     single { com.radium.inkwell.data.prefs.AppPrefs(androidContext()) }
     single { com.radium.inkwell.util.RunLogRecorder(androidContext()) }
     single { KeyEventBus() }
@@ -162,6 +163,7 @@ val appModule = module {
     single { com.radium.inkwell.util.LocalNetworkAccess(androidContext()) }
     single { WebDavRepository(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { com.radium.inkwell.data.repo.LocalBookBackupRepository(get(), get(), get()) }
+    single { com.radium.inkwell.data.repo.CloudDriveRepository(androidContext(), get(), get(), get(), get()) }
     single { com.radium.inkwell.data.net.OfficialWebDavClient(get()) }
     single { com.radium.inkwell.data.repo.OfficialWebDavRepository(get(), get()) }
 
@@ -186,6 +188,7 @@ val appModule = module {
     viewModel { (sourceId: String) -> SourceDetailViewModel(sourceId, get(), get(), get(), get()) }
     viewModel { com.radium.inkwell.ui.sourcewizard.SourceWizardViewModel(get(), get(), get(), get()) }
     viewModel { WebDavViewModel(get(), get(), get(), get(), get()) }
+    viewModel { com.radium.inkwell.ui.clouddrive.CloudDriveViewModel(get(), get(), get()) }
     viewModel { com.radium.inkwell.ui.feedback.FeedbackViewModel(androidContext(), get(), get(), get()) }
     viewModel { com.radium.inkwell.ui.settings.DeveloperViewModel(get(), get()) }
     viewModel { com.radium.inkwell.ui.stats.ReadingStatsViewModel(get(), get()) }

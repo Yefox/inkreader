@@ -248,6 +248,70 @@ class WebDavClient(
         }
     }
 
+    /**
+     * PROPFIND Depth:1，返回直接子项及其是否为集合（目录）。
+     *
+     * 与 [list] 的区别：list 只取 displayname、拿不到类型；这里请求 resourcetype，
+     * 用 <d:collection/> 判定目录，供云盘逐层浏览区分文件夹与文件。
+     * 路径解析用规范化字符串比较（trim '/'），不依赖 pathSegments 的尾斜杠行为。
+     */
+    suspend fun listEntries(path: String): List<Entry> {
+        val body = """<?xml version="1.0"?>
+            <d:propfind xmlns:d="DAV:"><d:prop>
+                <d:resourcetype/><d:getlastmodified/><d:getcontentlength/>
+            </d:prop></d:propfind>"""
+            .toRequestBody("application/xml".toMediaType())
+        // 集合根必须带尾斜杠（与 request() 注释同理），否则部分服务器 PROPFIND 会重定向成 GET
+        val collection = request(path).build().url.newBuilder().addPathSegment("").build()
+        val resp = execute(request(path).url(collection).method("PROPFIND", body).header("Depth", "1").build())
+        resp.use {
+            if (it.code == 404) return emptyList()
+            if (!it.isSuccessful && it.code != 207) {
+                throw WebDavException(it.code, "PROPFIND 失败: ${it.code}")
+            }
+            val xml = withContext(Dispatchers.IO) { it.body.string() }
+            val root = davXmlRoot(xml)
+            if (root.namespaceURI != "DAV:" || root.localName != "multistatus") {
+                throw IOException("PROPFIND 响应无效")
+            }
+            val actual = it.request.url
+            // 请求 URL 的规范化路径（编码形式、无首尾斜杠）。self 条目与它相等，须排除。
+            val selfPath = actual.encodedPath.trim('/')
+            return root.davChildren("response").mapNotNull { entry ->
+                val href = entry.davChildren("href").singleOrNull()?.textContent?.trim() ?: return@mapNotNull null
+                val child = actual.resolve(href) ?: return@mapNotNull null
+                if (child.scheme != actual.scheme || child.host != actual.host || child.port != actual.port) {
+                    return@mapNotNull null
+                }
+                val childPath = child.encodedPath.trim('/')
+                // 排除 self
+                if (childPath == selfPath) return@mapNotNull null
+                // 只取直接子项：必须是 selfPath 的子路径，且去掉前缀后不再含 '/'（更深层的留给下一层请求）
+                val prefix = if (selfPath.isEmpty()) "" else "$selfPath/"
+                if (selfPath.isNotEmpty() && !childPath.startsWith(prefix)) return@mapNotNull null
+                val rest = if (selfPath.isEmpty()) childPath else childPath.removePrefix(prefix)
+                if (rest.isEmpty() || '/' in rest) return@mapNotNull null
+                val name = java.net.URLDecoder.decode(rest, "UTF-8")
+                val props = entry.davChildren("propstat").flatMap { it.davChildren("prop") }
+                val isDir = props.flatMap { it.davChildren("resourcetype") }
+                    .any { it.davChildren("collection").isNotEmpty() }
+                val size = props.flatMap { it.davChildren("getcontentlength") }
+                    .firstOrNull()?.textContent?.trim()?.toLongOrNull() ?: 0L
+                val lastModified = props.flatMap { it.davChildren("getlastmodified") }
+                    .firstOrNull()?.textContent?.trim().orEmpty()
+                Entry(name, isDir, size, lastModified)
+            }.distinctBy { it.name }.sortedWith(compareBy({ !it.isDirectory }, { it.name }))
+        }
+    }
+
+    /** 云盘目录项。isDirectory=true 表示可继续进入的子文件夹。 */
+    data class Entry(
+        val name: String,
+        val isDirectory: Boolean,
+        val size: Long = 0,
+        val lastModified: String = "",
+    )
+
     internal suspend fun deviceBackupNames(path: String): List<String> {
         val collection = request(path).build().url.newBuilder().addPathSegment("").build()
         val body = """<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"""

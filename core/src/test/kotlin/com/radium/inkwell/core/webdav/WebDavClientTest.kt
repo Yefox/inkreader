@@ -216,4 +216,78 @@ class WebDavClientTest {
         assertEquals(listOf("backup.json.gz", "backup-2.json.gz"), names)
         assertEquals("1", server.takeRequest().getHeader("Depth"))
     }
+
+    /**
+     * 云盘逐层浏览：listEntries 要区分文件/目录、排除 self、只取直接子项（更深层的留给下一层请求），
+     * 并解析大小与修改时间。上次目录树失败就栽在路径判断上，这里用中文目录名 + 多级结构卡死它。
+     */
+    @Test
+    fun `listEntries distinguishes folders and files, excludes self and deeper paths`() = runTest {
+        // 请求的是 /webbook 目录；self=/dav/webbook/，直接子项有「小说」目录与两本书，
+        // 「小说/更深.txt」是更深层的，不能出现在这一层。
+        fun response(href: String, isDir: Boolean, size: Long? = null) = buildString {
+            append("<d:response><d:href>$href</d:href><d:propstat><d:prop>")
+            if (isDir) append("<d:resourcetype><d:collection/></d:resourcetype>")
+            else append("<d:resourcetype/>")
+            if (size != null) append("<d:getcontentlength>$size</d:getcontentlength>")
+            append("<d:getlastmodified>Mon, 15 Dec 2025 08:30:00 GMT</d:getlastmodified>")
+            append("</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>")
+        }
+        val xml = """<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">""" +
+            response("/dav/webbook/", isDir = true) + // self，须排除
+            response("/dav/webbook/%E5%B0%8F%E8%AF%B4/", isDir = true) + // 中文目录「小说」
+            response("/dav/webbook/%E8%AD%A6%E6%A1%88-c742428.txt", isDir = false, size = 6800000) +
+            response("/dav/webbook/%E4%B9%9D%E5%A4%A9-bb7924.txt", isDir = false, size = 1400000) +
+            response("/dav/webbook/%E5%B0%8F%E8%AF%B4/%E6%9B%B4%E6%B7%B1.txt", isDir = false, size = 10) + // 更深，须排除
+            "</d:multistatus>"
+
+        server.enqueue(MockResponse().setResponseCode(207).setBody(xml))
+        val entries = client.listEntries("webbook")
+
+        // 文件夹在前，书按名称排序；self 与更深层都不在结果里
+        assertEquals(
+            listOf("小说", "九天-bb7924.txt", "警案-c742428.txt"),
+            entries.map { it.name },
+        )
+        assertEquals(listOf(true, false, false), entries.map { it.isDirectory })
+        assertTrue(entries.first { it.name == "小说" }.isDirectory)
+        assertEquals(6_800_000L, entries.first { it.name.startsWith("警案") }.size)
+        assertEquals("Mon, 15 Dec 2025 08:30:00 GMT", entries.first().lastModified)
+        val req = server.takeRequest()
+        assertEquals("PROPFIND", req.method)
+        assertEquals("/dav/webbook/", req.path) // 集合根带尾斜杠
+        assertTrue(req.body.readUtf8().contains("resourcetype"))
+    }
+
+    /** 逐层进入：对子目录再请求一次，能独立列出它的子项（验证路径随层级正确切换）。 */
+    @Test
+    fun `listEntries navigates into a child directory`() = runTest {
+        fun folder(href: String) = """<d:response><d:href>$href</d:href><d:propstat><d:prop>
+            <d:resourcetype><d:collection/></d:resourcetype></d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"""
+        fun file(href: String) = """<d:response><d:href>$href</d:href><d:propstat><d:prop>
+            <d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"""
+
+        // 第一层 /webbook 里有子目录「小说」
+        server.enqueue(MockResponse().setResponseCode(207).setBody(
+            """<d:multistatus xmlns:d="DAV:">""" +
+                folder("/dav/webbook/") + folder("/dav/webbook/%E5%B0%8F%E8%AF%B4/") +
+                "</d:multistatus>",
+        ))
+        val first = client.listEntries("webbook")
+        assertEquals(listOf("小说"), first.map { it.name })
+        assertEquals("/dav/webbook/", server.takeRequest().path) // 第一层请求
+
+        // 第二层 /webbook/小说 里有两本书
+        server.enqueue(MockResponse().setResponseCode(207).setBody(
+            """<d:multistatus xmlns:d="DAV:">""" +
+                folder("/dav/webbook/%E5%B0%8F%E8%AF%B4/") +
+                file("/dav/webbook/%E5%B0%8F%E8%AF%B4/A.txt") +
+                file("/dav/webbook/%E5%B0%8F%E8%AF%B4/B.epub") +
+                "</d:multistatus>",
+        ))
+        val second = client.listEntries("webbook/小说")
+        assertEquals(listOf("A.txt", "B.epub"), second.map { it.name })
+        assertEquals("/dav/webbook/%E5%B0%8F%E8%AF%B4/", server.takeRequest().path)
+    }
 }
