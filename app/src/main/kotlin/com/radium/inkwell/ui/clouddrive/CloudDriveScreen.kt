@@ -41,6 +41,7 @@ import com.radium.inkwell.ui.components.AppScaffold
 import com.radium.inkwell.ui.components.AppSnackbarHost
 import com.radium.inkwell.ui.components.AppTextButton
 import com.radium.inkwell.ui.components.AppTopBar
+import com.radium.inkwell.ui.components.SearchField
 import com.radium.inkwell.ui.components.CollectMessages
 import com.radium.inkwell.ui.components.ContentListDefaults
 import com.radium.inkwell.ui.components.ContentListItem
@@ -257,19 +258,15 @@ private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel
                 AppTextButton(name, onClick = { viewModel.navigateTo(index + 1) }, enabled = enabled)
             }
         }
-        // 当前目录搜索
-        SettingGroup {
-            SettingBlock {
-                AppFormField(
-                    value = state.query,
-                    onValueChange = viewModel::setQuery,
-                    label = "搜索当前目录",
-                    placeholder = "搜索当前目录…",
-                    singleLine = true,
-                    enabled = enabled,
-                )
-            }
-        }
+        // 当前目录搜索：与原生列表页一致的紧凑搜索框（无 label、带搜索图标）
+        SearchField(
+            value = state.query,
+            onValueChange = viewModel::setQuery,
+            placeholder = "搜索当前目录…",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
+        )
         state.error?.let { error ->
             SettingFootnote(error, color = MiuixTheme.colorScheme.error)
             if (state.entries.isEmpty()) {
