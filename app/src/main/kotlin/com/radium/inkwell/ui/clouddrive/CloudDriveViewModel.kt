@@ -282,6 +282,33 @@ class CloudDriveViewModel(
         }
     }
 
+    /** 双击文件：下载单个文件并直接打开阅读器（试读，不入书架），无确认弹窗。 */
+    fun downloadOne(entry: CloudEntry) {
+        val s = _state.value
+        if (s.loading || s.transferring || entry.isDirectory) return
+        if (entry.key in s.results && s.results[entry.key] == null) return
+        transferJob?.cancel()
+        _state.update { it.copy(transferring = true, results = emptyMap(), selected = emptySet()) }
+        transferJob = viewModelScope.launch {
+            try {
+                val result = repo.download(entry)
+                _state.update { it.copy(results = mapOf(entry.key to null), transferring = false) }
+                messages.emit(
+                    when (result) {
+                        is LocalImportResult.Added -> "已下载，可继续阅读（未加入书架）"
+                        is LocalImportResult.AlreadyOnShelf -> "书架已有这本书"
+                    }
+                )
+                _openReader.tryEmit(result.bookId)
+            } catch (e: CancellationException) {
+                _state.update { it.copy(transferring = false) }
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(results = mapOf(entry.key to describeSyncError(e)), transferring = false) }
+            }
+        }
+    }
+
     fun cancelTransfer() {
         transferJob?.cancel()
         _state.update { it.copy(transferring = false) }

@@ -4,9 +4,12 @@ import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -238,6 +241,7 @@ private fun ConfigPanel(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel) {
     if (!state.configured) {
@@ -248,7 +252,6 @@ private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel
         return
     }
     val visible = viewModel.visibleEntries(state)
-    val selected = state.entries.filter { !it.isDirectory && it.key in state.selected }
     val enabled = !state.loading && !state.transferring
 
     Column(Modifier.fillMaxWidth()) {
@@ -305,24 +308,15 @@ private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel
             visible.isEmpty() && state.error == null -> SettingFootnote(
                 if (state.query.isNotBlank()) "没有符合条件的文件" else "这个目录里没有文件夹或 txt/epub 文件",
             )
-
-            visible.isNotEmpty() -> {
-                val bookRows = visible.filter { !it.isDirectory }
-                val allSelected = bookRows.isNotEmpty() && bookRows.all { it.key in state.selected }
-                SectionHeaderCompat(
-                    title = "共 ${visible.size} 项",
-                    trailing = {
-                        AppTextButton(
-                            if (allSelected) "取消全选" else "全选",
-                            onClick = viewModel::selectAll,
-                            enabled = enabled,
-                        )
-                    },
-                )
-            }
         }
 
-        LazyColumn(Modifier.fillMaxWidth().weight(1f).pageScroll()) {
+        LazyColumn(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .pageScroll()
+                .padding(bottom = Dimens.gapS),
+        ) {
             itemsIndexed(visible, key = { _, it -> it.key }) { index, entry ->
                 if (entry.isDirectory) {
                     ContentListItem(
@@ -344,73 +338,50 @@ private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel
                     }
                 } else {
                     val completed = entry.key in state.results && state.results[entry.key] == null
-                    ContentListItem(
-                        modifier = Modifier.groupedCardItem(index, visible.size),
-                        checked = entry.key in state.selected,
-                        onCheckedChange = { viewModel.select(entry) },
-                        enabled = enabled && !completed,
-                        colors = ContentListDefaults.plainColors(),
-                        leadingContent = {
-                            Icon(
-                                AppIcons.Notes,
-                                contentDescription = null,
-                                modifier = Modifier.size(Dimens.iconMd).clearAndSetSemantics {},
-                            )
-                        },
-                        trailingContent = {
-                            Checkbox(
-                                state = ToggleableState(entry.key in state.selected),
-                                onClick = null,
-                                modifier = Modifier.clearAndSetSemantics {},
-                            )
-                        },
-                        supportingContent = {
-                            val status = state.results[entry.key]
-                            Text(
-                                when {
-                                    completed -> "已下载，未加入书架"
-                                    status != null -> status
-                                    else -> buildString {
-                                        if (entry.size > 0) append(formatBytes(entry.size))
-                                        formatDate(entry.lastModified)?.let { d -> if (isNotEmpty()) append(" · ").append(d) else append(d) }
-                                        if (isEmpty()) append("点击下载阅读")
-                                    }
-                                },
-                                style = ContentListDefaults.supportingStyle,
-                                color = if (status != null && !completed) MiuixTheme.colorScheme.error
-                                else ContentListDefaults.supportingStyle.color,
-                            )
-                        },
+                    Box(
+                        Modifier
+                            .groupedCardItem(index, visible.size)
+                            .combinedClickable(
+                                enabled = enabled && !completed,
+                                onClick = { viewModel.select(entry) },
+                                onDoubleClick = { viewModel.downloadOne(entry) },
+                            ),
                     ) {
-                        Text(entry.name, style = ContentListDefaults.titleStyle)
-                    }
-                }
-            }
-        }
-
-        // 底部操作条
-        if (state.entries.isNotEmpty()) {
-            SettingGroup(Modifier.padding(bottom = Dimens.gapS)) {
-                SettingBlock {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            if (state.transferring) "正在下载…" else "已选 ${selected.size} 本",
-                            modifier = Modifier.weight(1f),
-                            style = MiuixTheme.textStyles.footnote1,
-                        )
-                        if (state.transferring) {
-                            AppLoadingIndicator()
-                            AppTextButton("取消", onClick = viewModel::cancelTransfer)
-                        } else {
-                            PrimaryButton(
-                                text = "下载所选",
-                                onClick = viewModel::downloadSelected,
-                                enabled = selected.isNotEmpty(),
-                            )
+                        ContentListItem(
+                            leadingContent = {
+                                Icon(
+                                    AppIcons.Notes,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(Dimens.iconMd).clearAndSetSemantics {},
+                                )
+                            },
+                            trailingContent = {
+                                Checkbox(
+                                    state = ToggleableState(entry.key in state.selected),
+                                    onClick = null,
+                                    modifier = Modifier.clearAndSetSemantics {},
+                                )
+                            },
+                            supportingContent = {
+                                val status = state.results[entry.key]
+                                Text(
+                                    when {
+                                        completed -> "已下载，未加入书架"
+                                        status != null -> status
+                                        else -> buildString {
+                                            if (entry.size > 0) append(formatBytes(entry.size))
+                                            formatDate(entry.lastModified)?.let { d -> if (isNotEmpty()) append(" · ").append(d) else append(d) }
+                                            if (isEmpty()) append("双击下载阅读")
+                                        }
+                                    },
+                                    style = ContentListDefaults.supportingStyle,
+                                    color = if (status != null && !completed) MiuixTheme.colorScheme.error
+                                    else ContentListDefaults.supportingStyle.color,
+                                )
+                            },
+                            colors = ContentListDefaults.plainColors(),
+                        ) {
+                            Text(entry.name, style = ContentListDefaults.titleStyle)
                         }
                     }
                 }
@@ -443,17 +414,6 @@ private fun BreadcrumbCrumb(
         )
         Spacer(Modifier.width(Dimens.gapXS))
         Text(label, style = MiuixTheme.textStyles.body2, color = color, maxLines = 1)
-    }
-}
-
-@Composable
-private fun SectionHeaderCompat(title: String, trailing: @Composable (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
-        trailing?.invoke()
     }
 }
 
