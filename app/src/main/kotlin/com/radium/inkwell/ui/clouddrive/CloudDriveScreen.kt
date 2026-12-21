@@ -4,14 +4,19 @@ import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -247,15 +252,33 @@ private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel
     val enabled = !state.loading && !state.transferring
 
     Column(Modifier.fillMaxWidth()) {
-        // 面包屑：网盘根目录 / a / b，点击回退
+        // 面包屑：文件夹图标 + 根目录 + › 逐级导航，点击任一级跳回，当前级高亮
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppTextButton("网盘根目录", onClick = { viewModel.navigateTo(0) }, enabled = enabled)
+            BreadcrumbCrumb(
+                label = "根目录",
+                current = state.pathStack.isEmpty(),
+                enabled = enabled,
+                onClick = { viewModel.navigateTo(0) },
+            )
             state.pathStack.forEachIndexed { index, name ->
-                Text(" / ", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                AppTextButton(name, onClick = { viewModel.navigateTo(index + 1) }, enabled = enabled)
+                Icon(
+                    AppIcons.ArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(Dimens.iconSm).clearAndSetSemantics {},
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                BreadcrumbCrumb(
+                    label = name,
+                    current = index == state.pathStack.lastIndex,
+                    enabled = enabled,
+                    onClick = { viewModel.navigateTo(index + 1) },
+                )
             }
         }
         // 当前目录搜索：与原生列表页一致的紧凑搜索框（无 label、带搜索图标）
@@ -393,6 +416,33 @@ private fun BrowsePanel(state: CloudDriveUiState, viewModel: CloudDriveViewModel
                 }
             }
         }
+    }
+}
+
+/** 面包屑的一级：文件夹图标 + 名称，当前级用主色高亮且不可点，其余可点击跳回。 */
+@Composable
+private fun BreadcrumbCrumb(
+    label: String,
+    current: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val color = if (current) MiuixTheme.colorScheme.primary
+                else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Row(
+        Modifier
+            .clickable(enabled = enabled && !current, onClick = onClick)
+            .padding(vertical = Dimens.gapXS),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            AppIcons.Folder,
+            contentDescription = null,
+            modifier = Modifier.size(Dimens.iconSm).clearAndSetSemantics {},
+            tint = color,
+        )
+        Spacer(Modifier.width(Dimens.gapXS))
+        Text(label, style = MiuixTheme.textStyles.body2, color = color, maxLines = 1)
     }
 }
 
