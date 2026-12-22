@@ -41,7 +41,9 @@ import com.radium.inkwell.ui.components.AppLoadingIndicator
 import com.radium.inkwell.ui.components.AppScaffold
 import com.radium.inkwell.ui.components.AppSnackbarHost
 import com.radium.inkwell.ui.components.AppTextButton
+import com.radium.inkwell.ui.components.AppToolbar
 import com.radium.inkwell.ui.components.AppTopBar
+import com.radium.inkwell.ui.components.BackButton
 import com.radium.inkwell.ui.components.CollectMessages
 import com.radium.inkwell.ui.components.ContentListDefaults
 import com.radium.inkwell.ui.components.ContentListItem
@@ -53,6 +55,7 @@ import com.radium.inkwell.ui.components.SettingBlock
 import com.radium.inkwell.ui.components.SettingFootnote
 import com.radium.inkwell.ui.components.SettingGroup
 import com.radium.inkwell.ui.components.SwitchRow
+import com.radium.inkwell.ui.components.ToolbarTitle
 import com.radium.inkwell.ui.components.cardMargin
 import com.radium.inkwell.ui.components.groupedCardItem
 import com.radium.inkwell.ui.components.horizontalOnly
@@ -95,22 +98,76 @@ fun CloudDriveScreen(
     }
 
     val pageColor = settingsPageColor()
-    val topBarScroll = rememberAppTopBarScroll()
+    val enabled = !state.loading && !state.transferring
+    // 固定窄栏：标题「网络云盘」始终在左侧同一位置，不像大标题栏那样滚动时折叠成居中小标题；
+    // 面包屑和搜索框放进 bottomContent，跟着顶栏固定、不随列表滚走（同书源管理/净化替换页）。
+    val listHeader: @Composable () -> Unit = {
+        if (state.configured) DriveListHeader(state, viewModel, enabled)
+    }
     AppScaffold(
         avoidIme = true,
-        modifier = Modifier.topBarScroll(topBarScroll),
         containerColor = pageColor,
         topBar = {
-            AppTopBar("网络云盘", topBarScroll, onBack = onBack, containerColor = pageColor) {
-                AppIconButton(onClick = viewModel::load, enabled = state.configured && !state.busy) {
-                    Icon(AppIcons.Refresh, contentDescription = "刷新")
-                }
+            AppToolbar(
+                navigationIcon = { BackButton(onClick = onBack) },
+                containerColor = pageColor,
+                actions = {
+                    AppIconButton(onClick = viewModel::load, enabled = state.configured && !state.busy) {
+                        Icon(AppIcons.Refresh, contentDescription = "刷新")
+                    }
+                },
+                bottomContent = listHeader,
+            ) {
+                ToolbarTitle("网络云盘")
             }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         if (!state.loaded) return@AppScaffold
         BrowsePanel(state, viewModel, padding)
+    }
+}
+
+/** 顶栏下方的固定头：面包屑（逐级路径）+ 当前目录搜索框。 */
+@Composable
+private fun DriveListHeader(state: CloudDriveUiState, viewModel: CloudDriveViewModel, enabled: Boolean) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BreadcrumbCrumb(
+                label = "根目录",
+                current = state.pathStack.isEmpty(),
+                enabled = enabled,
+                onClick = { viewModel.navigateTo(0) },
+            )
+            state.pathStack.forEachIndexed { index, name ->
+                Icon(
+                    AppIcons.ArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(Dimens.iconSm).clearAndSetSemantics {},
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                BreadcrumbCrumb(
+                    label = name,
+                    current = index == state.pathStack.lastIndex,
+                    enabled = enabled,
+                    onClick = { viewModel.navigateTo(index + 1) },
+                )
+            }
+        }
+        SearchField(
+            value = state.query,
+            onValueChange = viewModel::setQuery,
+            placeholder = "搜索当前目录…",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
+        )
     }
 }
 
@@ -264,7 +321,7 @@ private fun BrowsePanel(
     val visible = viewModel.visibleEntries(state)
     // 云盘列表走紧凑行距：上下 8dp（默认 16dp 太松，一行看着像 80dp 的高块），仍守住 56dp 触控下限
     val rowPadding = PaddingValues(horizontal = Dimens.listHorizontal, vertical = Dimens.gapS)
-    // 整页装进一个 LazyColumn：顶栏、导航栏高度垫在首尾，内容滚到玻璃顶栏下面（见 AppScaffold）。
+    // 单个 LazyColumn 装文件列表：顶栏（含固定的面包屑/搜索）与导航栏高度垫在首尾。
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -285,48 +342,6 @@ private fun BrowsePanel(
                 )
             }
             return@LazyColumn
-        }
-        // 面包屑：文件夹图标 + 根目录 + › 逐级导航，点击任一级跳回，当前级高亮
-        item(key = "breadcrumb") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BreadcrumbCrumb(
-                    label = "根目录",
-                    current = state.pathStack.isEmpty(),
-                    enabled = enabled,
-                    onClick = { viewModel.navigateTo(0) },
-                )
-                state.pathStack.forEachIndexed { index, name ->
-                    Icon(
-                        AppIcons.ArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(Dimens.iconSm).clearAndSetSemantics {},
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    BreadcrumbCrumb(
-                        label = name,
-                        current = index == state.pathStack.lastIndex,
-                        enabled = enabled,
-                        onClick = { viewModel.navigateTo(index + 1) },
-                    )
-                }
-            }
-        }
-        // 当前目录搜索：与原生列表页一致的紧凑搜索框（无 label、带搜索图标）
-        item(key = "search") {
-            SearchField(
-                value = state.query,
-                onValueChange = viewModel::setQuery,
-                placeholder = "搜索当前目录…",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = cardMargin(), vertical = Dimens.gapXS),
-            )
         }
         state.error?.let { error ->
             item(key = "error") {
