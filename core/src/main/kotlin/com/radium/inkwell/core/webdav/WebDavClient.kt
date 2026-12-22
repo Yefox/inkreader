@@ -216,6 +216,53 @@ class WebDavClient(
     }
 
     /**
+     * 取文件并逐块回调下载进度（0..1），供云盘双击下载时显示进度条。
+     *
+     * 与 [get] 的区别：get 一次性 body.bytes() 拿不到中间进度；这里按 8KB 分块读、边读边回调，
+     * 且按百分比去重（最多 100 次回调），避免每个数据块都触发界面重组。
+     * 服务器没给 Content-Length 时无法算比例，读完后直接回调 1f。
+     */
+    suspend fun getWithProgress(path: String, onProgress: (Float) -> Unit): ByteArray? {
+        val resp = execute(request(path).get().build())
+        resp.use {
+            when {
+                it.code == 404 || it.code == 409 -> return null
+                it.isSuccessful -> return withContext(Dispatchers.IO) {
+                    val body = it.body
+                    val total = body.contentLength()
+                    if (total <= 0L) {
+                        val bytes = body.bytes()
+                        onProgress(1f)
+                        bytes
+                    } else {
+                        val out = java.io.ByteArrayOutputStream()
+                        body.byteStream().use { input ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            var lastPercent = -1
+                            var done = 0L
+                            while (true) {
+                                ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                out.write(buffer, 0, count)
+                                done += count
+                                val percent = (done * 100 / total).toInt().coerceAtMost(100)
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    onProgress(percent / 100f)
+                                }
+                            }
+                        }
+                        onProgress(1f)
+                        out.toByteArray()
+                    }
+                }
+                else -> throw WebDavException(it.code, "GET 失败: ${it.code}")
+            }
+        }
+    }
+
+    /**
      * 文件的版本标记：ETag，没有就退回 Last-Modified + 长度。不存在、或服务器两样都不给，返回 null ——
      * 调用方据此判断「远端从上次同步以来动没动过」，拿不准（null）就当动过，照常完整同步。
      * 用 HEAD：只为一个响应头，别把几 MB 的备份下下来。

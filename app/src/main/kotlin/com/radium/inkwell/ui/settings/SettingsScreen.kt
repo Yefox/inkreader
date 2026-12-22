@@ -67,8 +67,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 设置入口页：高频操作留在本页，细节进二级页。
  *
- * 排列：使用 → 数据 → 维护 → 版本 → 关于。检查更新主页一点即查；
- * 版本号固定页脚，不随列表长短上下漂移。
+ * 排列：使用 → 数据 → 维护 → 版本 → 关于。版本号固定页脚，不随列表长短上下漂移。
  *
  * 这里从前有一整块「隐私」分区，写着「查看隐藏书籍需要验证 / 长按书架标题后先验证指纹」。
  * 开关已搬进隐藏区内部；设置页里一个字都不提隐藏书籍。
@@ -138,7 +137,6 @@ fun SettingsScreen(
     var checkingCache by remember { mutableStateOf(false) }
     val pruneDays = appPrefs.cacheAutoPruneDaysState.collectAsStateWithLifecycle().value
         ?: AppPrefs.DEFAULT_CACHE_AUTO_PRUNE_DAYS
-    val autoCheckUpdate = appPrefs.autoCheckUpdateState.collectAsStateWithLifecycle().value ?: true
     var showDuplicates by remember { mutableStateOf(false) }
 
     suspend fun refreshCacheSize() {
@@ -286,50 +284,6 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "updates") {
-                Column {
-                    SectionHeader("更新")
-                    SettingGroup {
-                        // 启动时在后台查到了新版：写「0.5.5 可更新」，没看过那一版的弹窗时再亮一个红点（同书架齿轮上那个）。
-                        // 点一下直接弹那一版，不再转一圈重查（见 UpdateCheckState）
-                        SettingRow(
-                            title = "检查更新",
-                            icon = AppIcons.Update,
-                            value = when {
-                                updateCheck.downloadingPercent != null -> "正在下载 ${updateCheck.downloadingPercent}%"
-                                updateCheck.readyVersion != null -> "${updateCheck.readyVersion} 待安装"
-                                updateCheck.checking -> "正在检查…"
-                                updateCheck.available != null -> "${updateCheck.available} 可更新"
-                                else -> null
-                            },
-                            badge = updateCheck.dot && !updateCheck.checking,
-                            onClick = updateCheck.check,
-                            position = SettingGroupPosition.First,
-                        )
-                        SwitchRow(
-                            title = "启动时检查更新",
-                            icon = AppIcons.Refresh,
-                            checked = autoCheckUpdate,
-                            onCheckedChange = { on -> scope.launch { appPrefs.setAutoCheckUpdate(on) } },
-                            position = SettingGroupPosition.Middle,
-                        )
-                        // 更新源 / 渠道从前单独占一个二级页（整页就这两行），现在直接摆在这里，点了从行上弹出选项
-                        UpdateSourceRow(
-                            current = updateCheck.source,
-                            onPick = { picked -> scope.launch { appPrefs.setUpdateSource(picked) } },
-                            icon = AppIcons.Link,
-                            position = SettingGroupPosition.Middle,
-                        )
-                        UpdateChannelRow(
-                            current = updateCheck.channel,
-                            onPick = { picked -> scope.launch { appPrefs.setUpdateChannel(picked) } },
-                            icon = AppIcons.Merge,
-                            position = SettingGroupPosition.Last,
-                        )
-                    }
-                }
-            }
-
             item(key = "about") {
                 SettingGroup {
                     SettingRow(
@@ -359,8 +313,6 @@ fun SettingsScreen(
             }
         }
     }
-
-    updateCheck.UpdateDialog()
 
     if (showDuplicates) {
         StandaloneDuplicateBooksSheet(messages = messages, onDismiss = { showDuplicates = false })

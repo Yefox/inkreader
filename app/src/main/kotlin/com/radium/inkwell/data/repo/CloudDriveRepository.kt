@@ -73,11 +73,14 @@ class CloudDriveRepository(
      * 供 UI 下载完直接打开阅读器。用 [WebDavClient.get] 取字节写进缓存临时文件，
      * 再走 [BookRepository.importLocalFile] 的解析/去重。文件名里的 hash 后缀在导入前清掉。
      */
-    suspend fun download(entry: CloudEntry): LocalImportResult = withContext(Dispatchers.IO) {
+    suspend fun download(
+        entry: CloudEntry,
+        onProgress: (Float) -> Unit = {},
+    ): LocalImportResult = withContext(Dispatchers.IO) {
         check(!entry.isDirectory) { "不能下载文件夹" }
         val config = prefs.config.first()
         val client = clientFor(config)
-        val bytes = client.get(entry.path) ?: error("云端文件不存在或已被移除")
+        val bytes = client.getWithProgress(entry.path, onProgress) ?: error("云端文件不存在或已被移除")
         val ext = entry.name.substringAfterLast('.', "txt").lowercase(Locale.ROOT)
         val displayName = cleanBookName(entry.name)
         val temp = File.createTempFile("clouddrive-", ".$ext", context.cacheDir)

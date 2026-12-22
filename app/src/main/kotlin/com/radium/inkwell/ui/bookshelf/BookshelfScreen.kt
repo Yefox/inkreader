@@ -4,16 +4,12 @@ import android.os.SystemClock
 import com.radium.inkwell.util.UsageLog
 import com.radium.inkwell.data.repo.MAX_LOCAL_SERIES_VOLUMES
 import com.radium.inkwell.data.repo.isLocalOriginal
-import androidx.compose.ui.semantics.stateDescription
-import org.koin.compose.koinInject
-import com.radium.inkwell.update.UpdateNotifier
 import com.radium.inkwell.ui.components.AppIcons
 import com.radium.inkwell.ui.polls.ReaderPollHost
 import com.radium.inkwell.ui.polls.ReaderPollViewModel
 import org.koin.compose.viewmodel.koinViewModel
 import androidx.compose.ui.layout.onSizeChanged
 import com.radium.inkwell.ui.polls.ReaderPollToolbarButton
-import com.radium.inkwell.ui.components.BadgeDot
 import com.radium.inkwell.ui.components.AppScaffold
 import com.radium.inkwell.ui.components.groupPosition
 import com.radium.inkwell.ui.components.groupedCardItem
@@ -273,8 +269,6 @@ fun BookshelfScreen(
     val duplicateHint by viewModel.duplicateHint.collectAsStateWithLifecycle()
     /** 整理重复的书的面板开着 */
     var showDedup by remember { mutableStateOf(false) }
-    // 有没看过的新版本：设置齿轮上亮红点（见 UpdateNotifier）
-    val updateBadge by koinInject<UpdateNotifier>().badge.collectAsStateWithLifecycle()
     val refreshProgress by viewModel.refreshProgress.collectAsStateWithLifecycle()
     val activity = LocalActivity.current as? androidx.fragment.app.FragmentActivity
     val scope = rememberCoroutineScope()
@@ -669,20 +663,7 @@ fun BookshelfScreen(
                         // 而书源管理在设置里本来就有一份，等于让用户多点一下去到同一个地方。
                         // 删掉重复的那条之后，菜单只剩一条，那就不该还是菜单：直接给齿轮。
                         AppIconButton(onClick = onOpenSettings) {
-                            // 红点贴在齿轮图标的右上角、不贴胶囊边：几个按钮合成一条胶囊，点挂在边上分不清是哪一格的。
-                            // 描一圈卡片色，把点和齿轮的齿隔开。读屏念「设置，有新版本」：名字保持「设置」不变
-                            // （Baseline Profile 生成器、启动基准都按 desc「设置」找这个按钮），「有新版本」走状态描述
-                            Box {
-                                Icon(AppIcons.Settings, contentDescription = "设置")
-                                if (updateBadge.dot) {
-                                    BadgeDot(
-                                        Modifier
-                                            .align(Alignment.TopEnd)
-                                            .semantics { stateDescription = "有新版本" },
-                                        ring = MiuixTheme.colorScheme.surfaceContainer,
-                                    )
-                                }
-                            }
+                            Icon(AppIcons.Settings, contentDescription = "设置")
                         }
                     },
                     bottomContent = shelfHeader,

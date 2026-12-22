@@ -42,6 +42,10 @@ data class CloudDriveUiState(
     val selected: Set<String> = emptySet(),
     val loading: Boolean = false,
     val transferring: Boolean = false,
+    /** 当前下载进度 0..1（字节下载阶段）。到 1 后进入解析导入，保持到完成。 */
+    val transferProgress: Float = 0f,
+    /** 正在下载的文件名，进度提示条上显示。 */
+    val transferName: String = "",
     val error: String? = null,
     val results: Map<String, String?> = emptyMap(),
     val askLocalNetwork: Boolean = false,
@@ -239,11 +243,24 @@ class CloudDriveViewModel(
         if (s.loading || s.transferring || entry.isDirectory) return
         if (entry.key in s.results && s.results[entry.key] == null) return
         transferJob?.cancel()
-        _state.update { it.copy(transferring = true, results = emptyMap(), selected = emptySet()) }
+        _state.update {
+            it.copy(
+                transferring = true, transferProgress = 0f, transferName = entry.name,
+                results = emptyMap(), selected = emptySet(),
+            )
+        }
         transferJob = viewModelScope.launch {
             try {
-                val result = repo.download(entry)
-                _state.update { it.copy(results = mapOf(entry.key to null), transferring = false) }
+                // 字节下载 0..1 实时回调；到 1 后进入解析/建目录阶段，进度条停在满格，文案切成「正在解析」。
+                val result = repo.download(entry) { fraction ->
+                    _state.update { it.copy(transferProgress = fraction.coerceIn(0f, 1f)) }
+                }
+                _state.update {
+                    it.copy(
+                        results = mapOf(entry.key to null), transferring = false,
+                        transferProgress = 1f, transferName = "",
+                    )
+                }
                 messages.emit(
                     when (result) {
                         is LocalImportResult.Added -> "已下载，可继续阅读（未加入书架）"
@@ -252,17 +269,22 @@ class CloudDriveViewModel(
                 )
                 _openReader.tryEmit(result.bookId)
             } catch (e: CancellationException) {
-                _state.update { it.copy(transferring = false) }
+                _state.update { it.copy(transferring = false, transferName = "") }
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(results = mapOf(entry.key to describeSyncError(e)), transferring = false) }
+                _state.update {
+                    it.copy(
+                        results = mapOf(entry.key to describeSyncError(e)),
+                        transferring = false, transferName = "",
+                    )
+                }
             }
         }
     }
 
     fun cancelTransfer() {
         transferJob?.cancel()
-        _state.update { it.copy(transferring = false) }
+        _state.update { it.copy(transferring = false, transferProgress = 0f, transferName = "") }
     }
 
     // ---- 局域网权限 ----

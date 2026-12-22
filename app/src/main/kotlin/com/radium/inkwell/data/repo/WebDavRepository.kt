@@ -152,6 +152,7 @@ class WebDavRepository(
             outcome = "failed"
             errorCategory = syncErrorCategory(e)
             // 记录失败本身出错时，仍把原来的失败交还给设置页。
+            @Suppress("UNUSED_RESULT")
             runCatching { prefs.markSyncFailed(describeSyncError(e), System.currentTimeMillis()) }
             return Result.failure(e)
         } finally {
@@ -214,7 +215,10 @@ class WebDavRepository(
     internal suspend fun bookFilesClient(syncShelf: Boolean = false): WebDavClient {
         val config = prefs.config.first()
         val url = if (OfficialWebDav.isLegacyDav(config.url)) OfficialWebDav.DAV else config.url
-        if (syncShelf) sync(auto = false, config).getOrThrow()
+        if (syncShelf) {
+            @Suppress("UNUSED_RESULT")
+            sync(auto = false, config).getOrThrow()
+        }
         return clientFor(config, url)
     }
 

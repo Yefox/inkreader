@@ -42,12 +42,13 @@ import com.radium.inkwell.ui.components.AppScaffold
 import com.radium.inkwell.ui.components.AppSnackbarHost
 import com.radium.inkwell.ui.components.AppTextButton
 import com.radium.inkwell.ui.components.AppToolbar
-import com.radium.inkwell.ui.components.AppTopBar
 import com.radium.inkwell.ui.components.BackButton
 import com.radium.inkwell.ui.components.CollectMessages
 import com.radium.inkwell.ui.components.ContentListDefaults
+import com.radium.inkwell.ui.components.DeterminateProgressBar
 import com.radium.inkwell.ui.components.ContentListItem
 import com.radium.inkwell.ui.components.Dimens
+import com.radium.inkwell.ui.components.FloatingGlassBar
 import com.radium.inkwell.ui.components.PrimaryButton
 import com.radium.inkwell.ui.components.SearchField
 import com.radium.inkwell.ui.components.SecondaryButton
@@ -60,9 +61,7 @@ import com.radium.inkwell.ui.components.cardMargin
 import com.radium.inkwell.ui.components.groupedCardItem
 import com.radium.inkwell.ui.components.horizontalOnly
 import com.radium.inkwell.ui.components.pageScroll
-import com.radium.inkwell.ui.components.rememberAppTopBarScroll
 import com.radium.inkwell.ui.components.settingsPageColor
-import com.radium.inkwell.ui.components.topBarScroll
 import com.radium.inkwell.util.LocalNetworkAccess
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -121,6 +120,7 @@ fun CloudDriveScreen(
                 ToolbarTitle("网络云盘")
             }
         },
+        floatingToolbar = { CloudDriveDownloadBar(state) },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         if (!state.loaded) return@AppScaffold
@@ -171,6 +171,36 @@ private fun DriveListHeader(state: CloudDriveUiState, viewModel: CloudDriveViewM
     }
 }
 
+/** 下载进度工具栏：底部玻璃胶囊，一行依次是进度条 → 状态文字 → 文件名。 */
+@Composable
+private fun CloudDriveDownloadBar(state: CloudDriveUiState) {
+    FloatingGlassBar(visible = state.transferring) { contrast ->
+        Row(
+            Modifier.padding(horizontal = Dimens.gapM, vertical = Dimens.gapXS),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+        ) {
+            DeterminateProgressBar(
+                progress = state.transferProgress,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (state.transferProgress >= 1f) "正在解析…" else "下载中 ${(state.transferProgress * 100).toInt()}%",
+                style = MiuixTheme.textStyles.body2,
+                color = contrast.readable(MiuixTheme.colorScheme.onSurface),
+                maxLines = 1,
+            )
+            Text(
+                state.transferName,
+                style = MiuixTheme.textStyles.body2,
+                color = contrast.readable(MiuixTheme.colorScheme.onSurfaceVariantSummary),
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
 /**
  * 网络云盘连接配置页（设置 → 同步与存储 → 网络云盘）。
  * 只负责填自备 WebDAV 地址/账号/密码并测试保存，与浏览页彼此独立。
@@ -189,13 +219,16 @@ fun CloudDriveConfigScreen(
     ) { granted -> viewModel.onLocalNetworkPermissionResult(granted) }
 
     val pageColor = settingsPageColor()
-    val topBarScroll = rememberAppTopBarScroll()
     AppScaffold(
         avoidIme = true,
-        modifier = Modifier.topBarScroll(topBarScroll),
         containerColor = pageColor,
         topBar = {
-            AppTopBar("网络云盘配置", topBarScroll, onBack = onBack, containerColor = pageColor)
+            AppToolbar(
+                navigationIcon = { BackButton(onClick = onBack) },
+                containerColor = pageColor,
+            ) {
+                ToolbarTitle("网络云盘配置")
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->

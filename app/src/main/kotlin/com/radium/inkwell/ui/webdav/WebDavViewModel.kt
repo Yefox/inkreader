@@ -527,6 +527,7 @@ class WebDavViewModel(
         bookFilesJob = viewModelScope.launch {
             try {
                 if (syncShelf) {
+                    @Suppress("UNUSED_RESULT")
                     repo.sync().getOrThrow()
                     updateSyncStatus()
                 }
