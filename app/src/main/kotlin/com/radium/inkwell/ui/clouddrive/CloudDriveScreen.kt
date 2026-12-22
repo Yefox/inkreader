@@ -262,6 +262,8 @@ private fun BrowsePanel(
 ) {
     val enabled = !state.loading && !state.transferring
     val visible = viewModel.visibleEntries(state)
+    // 云盘列表走紧凑行距：上下 8dp（默认 16dp 太松，一行看着像 80dp 的高块），仍守住 56dp 触控下限
+    val rowPadding = PaddingValues(horizontal = Dimens.listHorizontal, vertical = Dimens.gapS)
     // 整页装进一个 LazyColumn：顶栏、导航栏高度垫在首尾，内容滚到玻璃顶栏下面（见 AppScaffold）。
     LazyColumn(
         Modifier
@@ -356,6 +358,7 @@ private fun BrowsePanel(
                     onClick = { viewModel.enter(entry) },
                     enabled = enabled,
                     colors = ContentListDefaults.plainColors(),
+                    contentPadding = rowPadding,
                     leadingContent = {
                         Icon(
                             AppIcons.Folder,
@@ -383,6 +386,7 @@ private fun BrowsePanel(
                     ContentListItem(
                         selected = selected,
                         colors = ContentListDefaults.colors(),
+                        contentPadding = rowPadding,
                         leadingContent = {
                             Icon(
                                 AppIcons.Notes,
