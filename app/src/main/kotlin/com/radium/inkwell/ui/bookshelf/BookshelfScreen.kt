@@ -189,6 +189,7 @@ fun BookshelfScreen(
     val books = snapshot?.books.orEmpty()
     val groups = snapshot?.groups.orEmpty()
     val group = snapshot?.group
+    val source = snapshot?.source ?: ShelfSource.ALL
     val onboarded by viewModel.onboarded.collectAsStateWithLifecycle()
     val savedLayout by viewModel.layout.collectAsStateWithLifecycle()
     val savedColumns by viewModel.columns.collectAsStateWithLifecycle()
@@ -447,6 +448,19 @@ fun BookshelfScreen(
     val shelfHeader: @Composable () -> Unit = {
         if (showShelf) {
             Column {
+                // 来源筛选条：把书源在线小说与本机导入文档分开看。与分组条同一形态、同一首尾边距。
+                ChipRow(
+                    options = listOf("全部", "网络", "本地"),
+                    selectedIndex = source.ordinal,
+                    onSelect = { i ->
+                        groupSwitchFrom = books
+                        viewModel.setSource(ShelfSource.entries[i])
+                    },
+                    contentPadding = PaddingValues(
+                        horizontal = Dimens.listHorizontal,
+                        vertical = Dimens.gapXS,
+                    ),
+                )
                 // 只有真的分了组才显示筛选条 —— 没分组的人不该被一排"全部"占掉一行屏幕。
                 // 收敛到共享 ChipRow（与发现页同一形态、同一首尾边距）
                 if (groups.isNotEmpty()) {

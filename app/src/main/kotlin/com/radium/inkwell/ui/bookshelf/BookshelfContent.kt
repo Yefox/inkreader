@@ -1,7 +1,19 @@
 package com.radium.inkwell.ui.bookshelf
 
 import com.radium.inkwell.data.db.entity.BookEntity
+import com.radium.inkwell.data.db.entity.BookType
 import com.radium.inkwell.data.db.entity.ShelfGroups
+
+/** 书架顶栏的来源筛选：网络小说（书源在线书）与本地资源（导入的 txt / EPUB / MOBI / 合订本）。 */
+enum class ShelfSource {
+    ALL, NET, LOCAL;
+
+    fun matches(book: BookEntity): Boolean = when (this) {
+        ALL -> true
+        NET -> book.type == BookType.NET
+        LOCAL -> book.type != BookType.NET
+    }
+}
 
 /** 首屏用同一份书架数据决定筛选栏、书籍位置和继续阅读卡。 */
 internal data class BookshelfContent(
@@ -9,6 +21,7 @@ internal data class BookshelfContent(
     val books: List<BookEntity>,
     val groups: List<String>,
     val group: String?,
+    val source: ShelfSource,
     val allHidden: Boolean,
     val continuingBook: BookEntity?,
 ) {
@@ -24,16 +37,19 @@ internal fun bookshelfContent(
     group: String?,
     showHidden: Boolean,
     frozenOrder: List<String>?,
+    source: ShelfSource = ShelfSource.ALL,
 ): BookshelfContent {
     val accessible = if (showHidden) allBooks else allBooks.filterNot { it.hidden }
-    val groups = accessible.asSequence()
+    // 来源筛选与分组串联：先按来源收窄，分组条也只列当前来源下真实存在的分组。
+    val bySource = if (source == ShelfSource.ALL) accessible else accessible.filter { source.matches(it) }
+    val groups = bySource.asSequence()
         .flatMap { ShelfGroups.names(it.groupName) }
         .distinct()
         .sorted()
         .toList()
-    // 分组删除或收起隐藏区后也在同一帧回到「全部」，避免中间露出一个空分组。
+    // 分组删除、切来源或收起隐藏区后也在同一帧回到「全部」，避免中间露出一个空分组。
     val activeGroup = group?.takeIf { it == BookshelfViewModel.UNGROUPED || it in groups }
-    val visible = if (activeGroup == null) accessible else accessible.filter { it.inBookshelfGroup(activeGroup) }
+    val visible = if (activeGroup == null) bySource else bySource.filter { it.inBookshelfGroup(activeGroup) }
     val ordered = when {
         frozenOrder == null -> visible
         visible.size == frozenOrder.size && visible.indices.all { visible[it].id == frozenOrder[it] } -> visible
@@ -51,9 +67,13 @@ internal fun bookshelfContent(
         books = ordered,
         groups = groups,
         group = activeGroup,
+        source = source,
         allHidden = allBooks.isNotEmpty() && accessible.isEmpty(),
         // 用冻结后的顺序决定卡片，关书动画仍能缩回原来点开的书位。
-        continuingBook = if (activeGroup == null) ordered.firstOrNull { it.lastActiveAt() > 0L } else null,
+        // 筛选来源或分组时不顶「继续阅读」卡，免得它混在筛选结果里。
+        continuingBook = if (activeGroup == null && source == ShelfSource.ALL) {
+            ordered.firstOrNull { it.lastActiveAt() > 0L }
+        } else null,
     )
 }
 

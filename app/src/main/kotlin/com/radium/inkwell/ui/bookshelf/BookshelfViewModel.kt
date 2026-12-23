@@ -241,6 +241,10 @@ class BookshelfViewModel(
     private val _group = MutableStateFlow<String?>(null)
     fun setGroup(g: String?) { _group.value = g }
 
+    /** 顶栏来源筛选：区分网络小说（书源在线书）与本地资源（导入文档） */
+    private val _source = MutableStateFlow(ShelfSource.ALL)
+    fun setSource(source: ShelfSource) { _source.value = source }
+
     // ---- 隐藏 ----
 
     /**
@@ -395,8 +399,8 @@ class BookshelfViewModel(
     }
 
     internal val content: StateFlow<BookshelfContent?> =
-        combine(shelf, _group, _showHidden, frozenOrder) { list, group, showHidden, frozen ->
-            list?.let { bookshelfContent(it, group, showHidden, frozen?.value) }
+        combine(shelf, _group, _source, _showHidden, frozenOrder) { list, group, source, showHidden, frozen ->
+            list?.let { bookshelfContent(it, group, showHidden, frozen?.value, source) }
         }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
