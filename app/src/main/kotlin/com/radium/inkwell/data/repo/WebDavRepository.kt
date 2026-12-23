@@ -152,7 +152,7 @@ class WebDavRepository(
             outcome = "failed"
             errorCategory = syncErrorCategory(e)
             // 记录失败本身出错时，仍把原来的失败交还给设置页。
-            @Suppress("UNUSED_RESULT")
+            @Suppress("RETURN_VALUE_NOT_USED")
             runCatching { prefs.markSyncFailed(describeSyncError(e), System.currentTimeMillis()) }
             return Result.failure(e)
         } finally {
@@ -216,7 +216,7 @@ class WebDavRepository(
         val config = prefs.config.first()
         val url = if (OfficialWebDav.isLegacyDav(config.url)) OfficialWebDav.DAV else config.url
         if (syncShelf) {
-            @Suppress("UNUSED_RESULT")
+            @Suppress("RETURN_VALUE_NOT_USED")
             sync(auto = false, config).getOrThrow()
         }
         return clientFor(config, url)
